@@ -144,8 +144,8 @@ public static class AssignmentSetup
 
     static GameObject PlayerPrefab(PhysicsMaterial2D mat, int groundMask)
     {
-        var idle = Sprite(Chars, 6);
-        var walk = Sprite(Chars, 7);
+        var idle = Sprite(Chars, 4);
+        var walk = Sprite(Chars, 5);
 
         var go = new GameObject("Player");
         go.tag = "Player";
@@ -167,6 +167,7 @@ public static class AssignmentSetup
 
         var pc = go.AddComponent<PlayerController>();
         Set(pc, "groundCheck", check);
+        Set(pc, "jumpForce", 17f);
         SetMask(pc, "groundLayer", groundMask);
 
         return Save(go, "Player");
@@ -189,12 +190,15 @@ public static class AssignmentSetup
         go.tag = "Enemy";
         go.layer = layer;
         var sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = Sprite(Chars, 15);
+        var a = Sprite(Chars, 18);
+        var b = Sprite(Chars, 19);
+        sr.sprite = a;
         sr.sortingLayerName = "Character";
         Body(go);
         var box = go.AddComponent<BoxCollider2D>();
-        box.size = new Vector2(0.9f, 0.8f);
-        box.offset = new Vector2(0f, -0.2f);
+        box.size = new Vector2(0.8f, 0.7f);
+        box.offset = new Vector2(0f, -0.3f);
+        go.AddComponent<Animator>().runtimeAnimatorController = ErlikAnimator(a, b);
         var e = go.AddComponent<Erlik>();
         SetMask(e, "obstacleLayers", obstacles);
         Set(e, "turnAtLedges", true);
@@ -247,6 +251,16 @@ public static class AssignmentSetup
         any.canTransitionToSelf = false;
         Quick(any).AddCondition(AnimatorConditionMode.IfNot, 0f, "IsGrounded");
         Quick(sJump.AddTransition(sIdle)).AddCondition(AnimatorConditionMode.If, 0f, "IsGrounded");
+        return ctrl;
+    }
+
+    static RuntimeAnimatorController ErlikAnimator(Sprite a, Sprite b)
+    {
+        var walk = Clip("Erlik_Walk", 6f, true, a, b, a);
+        string path = Anims + "/Erlik.controller";
+        AssetDatabase.DeleteAsset(path);
+        var ctrl = AnimatorController.CreateAnimatorControllerAtPath(path);
+        ctrl.layers[0].stateMachine.AddState("Erlik_Walk").motion = walk;
         return ctrl;
     }
 
