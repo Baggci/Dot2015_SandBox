@@ -142,6 +142,167 @@ public static class AssignmentSetup
             EditorApplication.Exit(1);
     }
 
+    const string Bg = "Assets/Game/Art/Backgrounds";
+    const string BgSheet = "Assets/Game/Art/Kenney/tilemap-backgrounds_packed.png";
+
+    [MenuItem("Tools/Assignment/4 Add Background")]
+    public static void AddBackground()
+    {
+        Folder(Bg);
+        var sky = Texture(Bg + "/sky.png", SkyTexture());
+        var mountains = Texture(Bg + "/mountains.png", MountainTexture());
+        var hills = Texture(Bg + "/hills.png", StripTexture(0, 96));
+        var trees = Texture(Bg + "/trees.png", StripTexture(144, 48));
+
+        var scene = EditorSceneManager.OpenScene(ScenePath);
+        foreach (var name in new[] { "ParallaxBackground", "StaticBackground" })
+        {
+            var old = GameObject.Find(name);
+            if (old != null) Object.DestroyImmediate(old);
+        }
+
+        var follow = GameObject.Find("Main Camera").GetComponent<CameraFollow>();
+        var so = new SerializedObject(follow);
+        float left = so.FindProperty("levelLeft").floatValue;
+        float right = so.FindProperty("levelRight").floatValue;
+        GameObject.Find("Main Camera").GetComponent<Camera>().backgroundColor = new Color32(78, 164, 232, 255);
+        foreach (var icon in new[] { "CoinIcon", "HeartIcon" })
+            ((RectTransform)GameObject.Find(icon).transform).sizeDelta = new Vector2(16, 16);
+
+        var root = new GameObject("StaticBackground").transform;
+        Layer(root, "Sky", sky, 4f, 10f, -100, left, right);
+        Layer(root, "Mountains", mountains, 2f, 3.2f, -90, left, right);
+        Layer(root, "Hills", hills, 2f, 2f, -80, left, right);
+        Layer(root, "Trees", trees, 1.6f, 0.4f, -70, left, right);
+
+        var ppc = GameObject.Find("Main Camera").GetComponents<MonoBehaviour>().First(m => m.GetType().Name == "PixelPerfectCamera");
+        var pso = new SerializedObject(ppc);
+        pso.FindProperty("m_GridSnapping").intValue = 2;
+        pso.ApplyModifiedPropertiesWithoutUndo();
+
+        FixSprite("Coin", null, TileTexture("coin", 151));
+        FixSprite("Goal", null, TileTexture("pole", 131));
+        FixSprite("Goal", "Flag", TileTexture("flag", 111));
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("Static background added");
+    }
+
+    static void Layer(Transform root, string name, Sprite sprite, float scale, float topY, int order, float left, float right)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(root, false);
+        go.transform.localScale = new Vector3(scale, scale, 1f);
+        float height = sprite.bounds.size.y * scale;
+        go.transform.position = new Vector3((left + right) / 2f, topY - height / 2f, 0f);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = sprite;
+        sr.drawMode = SpriteDrawMode.Tiled;
+        sr.sortingLayerName = "Background";
+        sr.sortingOrder = order;
+        sr.size = new Vector2((right - left + 40f) / scale, sprite.bounds.size.y);
+    }
+
+    static Sprite TileTexture(string name, int index)
+    {
+        var src = new Texture2D(2, 2);
+        src.LoadImage(System.IO.File.ReadAllBytes(Tiles));
+        int sx = index % 20 * 18, sy = src.height - (index / 20 + 1) * 18;
+        var tex = new Texture2D(18, 18);
+        tex.SetPixels(src.GetPixels(sx, sy, 18, 18));
+        return Texture("Assets/Game/Art/" + name + ".png", tex, TextureWrapMode.Clamp);
+    }
+
+    static void FixSprite(string prefab, string child, Sprite sprite)
+    {
+        string path = Prefabs + "/" + prefab + ".prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        var t = child == null ? root.transform : root.transform.Find(child);
+        t.GetComponent<SpriteRenderer>().sprite = sprite;
+        PrefabUtility.SaveAsPrefabAsset(root, path);
+        PrefabUtility.UnloadPrefabContents(root);
+    }
+
+    static Texture2D SkyTexture()
+    {
+        var top = new Color32(78, 164, 232, 255);
+        var bottom = new Color32(206, 238, 255, 255);
+        var tex = new Texture2D(4, 72);
+        for (int y = 0; y < 72; y++)
+        {
+            var c = Color32.Lerp(bottom, top, Mathf.Floor(y / 6f) / 11f);
+            for (int x = 0; x < 4; x++) tex.SetPixel(x, y, c);
+        }
+        return tex;
+    }
+
+    static Texture2D MountainTexture()
+    {
+        int w = 192, h = 48;
+        var tex = new Texture2D(w, h);
+        var light = new Color32(150, 178, 222, 255);
+        var dark = new Color32(116, 142, 196, 255);
+        var snow = new Color32(240, 248, 255, 255);
+        var peaks = new[] { new Vector3(20, 30, 36), new Vector3(62, 22, 24), new Vector3(100, 34, 42), new Vector3(140, 24, 28), new Vector3(172, 26, 33) };
+        for (int x = 0; x < w; x++)
+        {
+            int top = 0;
+            Vector3 best = Vector3.zero;
+            float dx = 0f;
+            foreach (var p in peaks)
+                for (int k = -1; k <= 1; k++)
+                {
+                    float d = x - (p.x + k * w);
+                    int ph = Mathf.RoundToInt(p.z - Mathf.Abs(d) * p.z / p.y);
+                    if (ph > top) { top = ph; best = p; dx = d; }
+                }
+            for (int y = 0; y < h; y++)
+            {
+                Color32 c = new Color32(0, 0, 0, 0);
+                if (y < top) c = best.z > 30 && y >= best.z - 6 ? snow : dx <= 0 ? light : dark;
+                tex.SetPixel(x, y, c);
+            }
+        }
+        return tex;
+    }
+
+    static Texture2D StripTexture(int startX, int width)
+    {
+        var src = new Texture2D(2, 2);
+        src.LoadImage(System.IO.File.ReadAllBytes(BgSheet));
+        int pad = 72;
+        var tex = new Texture2D(width, src.height + pad);
+        Color skyColor = src.GetPixel(startX, src.height - 1);
+        for (int x = 0; x < width; x++)
+            for (int y = 0; y < src.height + pad; y++)
+            {
+                var c = src.GetPixel(startX + x, Mathf.Max(0, y - pad));
+                tex.SetPixel(x, y, c == skyColor ? Color.clear : c);
+            }
+        return tex;
+    }
+
+    static Sprite Texture(string path, Texture2D tex, TextureWrapMode wrap = TextureWrapMode.Repeat)
+    {
+        System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+        AssetDatabase.ImportAsset(path);
+        var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+        imp.textureType = TextureImporterType.Sprite;
+        imp.spriteImportMode = SpriteImportMode.Single;
+        imp.spritePixelsPerUnit = 18;
+        imp.filterMode = FilterMode.Point;
+        imp.textureCompression = TextureImporterCompression.Uncompressed;
+        imp.wrapMode = wrap;
+        imp.mipmapEnabled = false;
+        var settings = new TextureImporterSettings();
+        imp.ReadTextureSettings(settings);
+        settings.spriteMeshType = SpriteMeshType.FullRect;
+        imp.SetTextureSettings(settings);
+        imp.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+
     static GameObject PlayerPrefab(PhysicsMaterial2D mat, int groundMask)
     {
         var idle = Sprite(Chars, 4);
@@ -351,7 +512,7 @@ public static class AssignmentSetup
         rt.anchoredPosition = pos;
         var img = go.AddComponent<Image>();
         img.sprite = sprite;
-        img.SetNativeSize();
+        rt.sizeDelta = new Vector2(16, 16);
     }
 
     static TMP_Text Text(string name, Transform parent, string value, Vector2 anchor, Vector2 pos, TextAlignmentOptions align)
